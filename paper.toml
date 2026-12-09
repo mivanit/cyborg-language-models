@@ -1,0 +1,342 @@
+# The paper's runs: `cyborg-clm <command> paper.toml`, or all of it with
+# `bash verify.sh paper.toml`.
+# It reproduces the paper's runs at 262,144 training windows from the published
+# programs, and sets what it measures beside the paper's values.
+# Every field is required. Paths are relative to this file. cyborg_lm/clm/README.md
+# lists the settings that depend on your machine.
+
+run = "runs/verify-262k"
+
+# Read by verify.sh only. GPU numbers as nvidia-smi lists them.
+[verify]
+train_gpu = 0              # collect, four checkpoint evaluations, all training; needs more than 24 GB
+side_gpu = 0               # two checkpoint evaluations and the ablation (18 GB); name a second GPU to run them meanwhile
+
+[model]
+name = "gemma-3-270m"
+release = "gemma-scope-2-270m-pt-res-all"
+sae_id = "layer_3_width_16k_l0_small"
+device = "cuda"
+
+[sandbox]
+wasmtime = "~/.wasmtime/bin/wasmtime"   # the executable: a path, or a name on the path
+timeout = 120.0            # seconds for one program on one block of windows
+memory_mb = 512
+windows_per_process = 8250 # one process per program per block, as [masks] block
+
+[explain]
+latents = []
+min_firing_rate = 1e-4
+collect_batch_size = 64
+select_tolerance = 0.0
+
+[pile]
+repo = "datasets/monology/pile-uncopyrighted"
+raw = "data/pile"          # holds train/NN.jsonl.zst; `fetch` downloads them here
+tokens = "runs/pile-tokens"   # written by `tokenize`; shared by every run
+tokenizer = "google/gemma-3-270m"
+workers = 48               # processes that tokenise; set to what your machine has
+context = 64
+windows_per_document = 4
+fold_seed = 0
+train_seed = 0
+min_test_documents = 2048
+
+[pile.windows]
+census = 131072
+fit = 16384
+tune = 8192
+val = 8192
+test = 8192
+train = 262144             # the paper's main runs use 1048576; this is its matrix size
+dev = 1024
+lm_test = 2048
+val_xl = 131072
+test_xl = 131072
+
+[pile.shards]
+census = { shard = 0, documents = 200000 }
+fit = { shard = 1, documents = 200000 }
+tune = { shard = 2, documents = 200000 }
+val = { shard = 3, documents = 200000 }
+test = { shard = 4, documents = 200000 }
+dev = { shard = 5, documents = 200000 }
+lm_test = { shard = 6, documents = 200000 }
+val_xl = { shard = 7, documents = 200000 }
+train = { shard = 29, documents = "all" }
+
+# The paper's published dataset. As shipped, the commands expect the whole dataset
+# (about 5 GB) downloaded into `directory`, beside this file:
+#   hf download mivanitskiy/clm-data-v1 --repo-type dataset --revision 5ae88d77e0ca43171a683b65f284d077baca7198 --local-dir data/clm-data-v1
+# To read it from Hugging Face without a copy, set kind = "hub": each command then
+# fetches the files it needs from `repo` at `revision`. A full run reads tens of
+# thousands of files and anonymous access is rate-limited, so set HF_TOKEN or run
+# `hf auth login` first. kind = "url" reads the same layout from the address in `url`.
+[published]
+kind = "local"                      # "local", "hub" or "url"
+repo = "mivanitskiy/clm-data-v1"
+revision = "5ae88d77e0ca43171a683b65f284d077baca7198"  # the dataset commit the paper's numbers were checked against (tag v1)
+url = ""
+directory = "data/clm-data-v1"
+program_set = "finetune/programs/sets/2241339b74a631b4eb7911ff80eb0ee61bc956e863e74c2b9c802c89b5621ead.json.gz"
+# the run whose order of extras the mask columns follow
+run = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-program-vec+mlp2-kl+pf-selected_all_cap131072+rulesall-joint-trivial-h16384-fresh1024k-docsall-ep1-epe8-iw32768-unmean-dedup-eval0506-pypy-verified-0c839b5a1b05.json"
+# the paper's own masks for the 262,147 training windows, dev and test (a directory in the dataset)
+original_masks = "masks/r7-hero"
+
+# The six published checkpoints. They were trained on 1,048,576 windows.
+[published.checkpoints]
+pair-mlp-alone = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-readout-mlp2-kl-h16384-fresh1024k-docsall-ep1-epe8-iw32768-eval0506"
+pair-mlp-oracle = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-oracle-vec+mlp2-kl+all-h16384-fresh1024k-docsall-ep1-epe8-iw32768-refit-unmean-eval0506"
+pair-mlp-programs-extras = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-program-vec+mlp2-kl+pf-selected_all_cap131072+rulesall-joint-trivial-h16384-fresh1024k-docsall-ep1-epe8-iw32768-unmean-dedup-eval0506-pypy-verified-0c839b5a1b05"
+token-map-alone = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-readout-embed1-kl-fresh1024k-docsall-ep1-epe8-iw32768-eval0506"
+token-map-oracle = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-oracle-vec+embed1-kl+all-fresh1024k-docsall-ep1-epe8-iw32768-refit-unmean-eval0506"
+token-map-programs-extras = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-program-vec+embed1-kl+pf-selected_all_cap131072+rulesall-joint-trivial-fresh1024k-docsall-ep1-epe8-iw32768-unmean-dedup-eval0506-pypy-verified-0c839b5a1b05"
+
+[masks]
+block = 8250               # windows per block; a program that fails on a block fires nowhere on it
+workers = 64               # processes that run programs; set to what your machine has
+group = 16                 # programs per task handed to a worker
+
+# The paper's rule for choosing programs afresh (`select`); unused when `import` reads the published set.
+[select]
+cap = 131072               # bytes after gzip; larger programs are not considered
+rare_below = 30            # fewer firings than this on val_xl: judged on the explain val fold
+near_tie = 0.001           # a list this close in wF1 to the best program ...
+size_slack = 10            # ... and at most this many bytes larger replaces it
+
+# The decoder ablation (`ablate`): programs stand in for latents with nothing trained.
+# The table is the paper's own record of it, naming the explainer whose program each of
+# the 8,434 latents was given; the catalog has those programs' sources.
+[ablation]
+table = "ablate/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/baselines-curve-best-of-all.json"
+catalog = "swarm/size/catalog.json.gz"
+windows = 2048             # test documents, one window each
+seed = 1337
+batch_size = 32
+
+# The paper's benchmark settings (`benchmark CHECKPOINT`); needs the benchmarks extra.
+[benchmarks]
+questions = 0              # 0 = every question of each task's split, as in the paper; else that many, drawn with the seed
+seed = 1234
+batch_size = 16
+block = 512                # prompts per sandbox process, for checkpoints that fire on programs; each block costs about 4 minutes on 64 threads just to start every program
+
+[benchmarks.tasks]
+hellaswag = { shots = 10, documents = 10042 }
+piqa = { shots = 0, documents = 1838 }
+arc_easy = { shots = 0, documents = 2376 }
+
+# Talking to a published checkpoint beside the untouched model (`chat CHECKPOINT`, `chat_serve CHECKPOINT`).
+[chat]
+# where `chat_serve` serves its page. The page has no login, and every request runs the model on
+# the GPU and the programs in the sandbox, so the default answers this machine only. "0.0.0.0"
+# serves every network the machine is on: use it only on a network you trust.
+host = "127.0.0.1"
+port = 8766
+workers = 56               # sandbox processes that stay up, each holding a share of the programs; set to what your machine has
+timeout = 60.0             # seconds for all workers to define their programs, and again to answer each call; an overrun ends the session
+max_tokens = 256           # longest sequence: BOS, prompt and continuation
+model_page = "https://huggingface.co/google/gemma-3-270m"   # the untouched model's name links here
+site = "https://miv.name/clm-website/explore/"              # the paper's website viewer: runs and latents link here; "" for no links
+# Settings as in Gemma 3 270M's generation config; the paper's example
+# generations are greedy (temperature 0, 40 new tokens), a preset on the page.
+new_tokens = 200
+temperature = 1.0          # 0 = always the likeliest token
+top_k = 64                 # 0 = draw from every token
+top_p = 0.95               # 1 = draw from every token left after top-k
+dry = 0.0                  # DRY repetition penalty strength (0.8 is usual); 0 = off
+seed = 0
+
+[chat.site_runs]           # each published checkpoint's run id; a checkpoint listed here gets a link to its model page on the website
+pair-mlp-alone = "7605b8d314b0fb5e68f6"
+pair-mlp-oracle = "b5da01491ca825883e4b"
+pair-mlp-programs-extras = "cee9dc76f10bbb8f9bb0"
+token-map-alone = "75235363fe77a61abe97"
+token-map-oracle = "d9a4d2fcd382d4f7529d"
+token-map-programs-extras = "d0587f221e83c7d21f1f"
+
+[train]
+hidden = 16384
+batch_size = 32
+init_windows = 32768
+dev_evals = 8
+lrs = [1e-3]
+seeds = [0]
+
+# firing: "none" (the learned map alone), "program", "oracle", or a control (below).
+# readout: the paper's learned map; "embed1" is its token map, "mlp2" its pair MLP.
+# masks:  "original" (the paper's files), "built" (ours) or "none".
+[arms.pair-mlp-programs-extras]
+firing = "program"
+masks = "original"
+extras = true
+readout = "mlp2"
+
+[arms.pair-mlp-alone]
+firing = "none"
+masks = "none"
+extras = false
+readout = "mlp2"
+
+[arms.pair-mlp-oracle]
+firing = "oracle"
+masks = "none"
+extras = false
+readout = "mlp2"
+
+[arms.token-map-alone]
+firing = "none"
+masks = "none"
+extras = false
+readout = "embed1"
+
+[arms.token-map-programs-extras]
+firing = "program"
+masks = "original"
+extras = true
+readout = "embed1"
+
+[arms.pair-mlp-programs-extras-built]
+firing = "program"
+masks = "built"
+extras = true
+readout = "mlp2"
+
+# Two of the paper's four controls. "shuffled_extras": each extra fires as often as before, at
+# random tokens within [masks] block windows. "random_tokens": each of the
+# oracle's latents fires on a random set of tokens sized to its firing rate.
+[arms.pair-mlp-shuffled-extras]
+firing = "shuffled_extras"
+masks = "original"
+extras = true
+readout = "mlp2"
+
+[arms.pair-mlp-random-tokens]
+firing = "random_tokens"
+masks = "none"
+extras = false
+readout = "mlp2"
+
+# What the paper's own pipeline recorded, for `report` to set ours beside.
+[expected]
+census_fp = "8117448fdc5a1039"
+fit_fp = "be9a1e0afc1101a2"
+eval_fp = "7ae074e175e096a5"
+
+[expected.token_hashes]
+train = "ac7d0e257a5d00628da7daf9964d106525d71b0089cd3428474109bac690dc80"
+dev = "e166fa38d3cc574db838acbc5dac2f75f1d5e02a7e84020b7b2c6a387f76c397"
+lm_test = "04ac7bc8758576e3f45686edfb2fa4114021600735568e2ae9aedaea9eed8947"
+
+# KL of the paper's runs at 262,144 windows: dev before training, then final dev
+# and test (seed 0 where the paper has one seed, else the mean of three).
+[expected.arms.pair-mlp-programs-extras]
+start_dev_kl = 0.475620
+dev_kl = 0.2704
+test_kl = 0.2686
+
+[expected.arms.pair-mlp-programs-extras-built]
+start_dev_kl = 0.475620
+dev_kl = 0.2704
+test_kl = 0.2686
+
+# The shuffle here is not the paper's draw for draw, so its start agrees only roughly.
+[expected.arms.pair-mlp-shuffled-extras]
+start_dev_kl = 0.548459
+dev_kl = 0.2988
+test_kl = 0.2982
+
+# The random token sets are the paper's exactly (same hash, same seed).
+[expected.arms.pair-mlp-random-tokens]
+start_dev_kl = 1.087497
+dev_kl = 0.3667
+test_kl = 0.3682
+
+[expected.arms.pair-mlp-alone]
+start_dev_kl = 0.952642
+dev_kl = 0.3064
+test_kl = 0.3073
+
+[expected.arms.pair-mlp-oracle]
+start_dev_kl = 0.331821
+dev_kl = 0.1945
+test_kl = 0.1954
+
+[expected.arms.token-map-alone]
+start_dev_kl = 1.279576
+dev_kl = 0.4290
+test_kl = 0.4275
+
+[expected.arms.token-map-programs-extras]
+start_dev_kl = 0.508521
+dev_kl = 0.2950
+test_kl = 0.2919
+
+# KL of the published checkpoints themselves (1,048,576 windows, seed 0), dev and
+# test, as recorded by the runs that trained them. The paper's tables give the
+# mean of three seeds, which differs in the fourth decimal.
+[expected.checkpoints.pair-mlp-alone]
+dev_kl = 0.251752
+test_kl = 0.252938
+
+[expected.checkpoints.pair-mlp-oracle]
+dev_kl = 0.157253
+test_kl = 0.158360
+
+[expected.checkpoints.pair-mlp-programs-extras]
+dev_kl = 0.218809
+test_kl = 0.218541
+
+[expected.checkpoints.token-map-alone]
+dev_kl = 0.409877
+test_kl = 0.408713
+
+[expected.checkpoints.token-map-oracle]
+dev_kl = 0.180314
+test_kl = 0.181513
+
+[expected.checkpoints.token-map-programs-extras]
+dev_kl = 0.248833
+test_kl = 0.248422
+
+# Normalized accuracy of the published checkpoints on every question of each task.
+[expected.benchmarks.pair-mlp-alone]
+hellaswag = 0.3541
+piqa = 0.6583
+arc_easy = 0.5063
+
+[expected.benchmarks.pair-mlp-oracle]
+hellaswag = 0.3740
+piqa = 0.6665
+arc_easy = 0.5088
+
+[expected.benchmarks.pair-mlp-programs-extras]
+hellaswag = 0.3604
+piqa = 0.6632
+arc_easy = 0.5021
+
+[expected.benchmarks.token-map-alone]
+hellaswag = 0.3477
+piqa = 0.6328
+arc_easy = 0.4903
+
+[expected.benchmarks.token-map-oracle]
+hellaswag = 0.3723
+piqa = 0.6627
+arc_easy = 0.5067
+
+[expected.benchmarks.token-map-programs-extras]
+hellaswag = 0.3569
+piqa = 0.6458
+arc_easy = 0.4954
+
+# Cross-entropy of the decoder-ablation rows.
+[expected.ablation]
+clean = 3.451
+sae = 3.643
+reference = 3.736
+oracle = 4.103
+cyborg = 4.699
+mean = 10.388
+zero = 12.936

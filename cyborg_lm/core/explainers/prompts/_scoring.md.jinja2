@@ -1,0 +1,21 @@
+{#
+  What the model is told it is scored on (FeatureConfig.prompt_target), shared by the
+  initial and the refinement-turn templates so the two never drift.
+    target: "levels" | "f1" | "wf1"; levels: FeatureConfig.eval_label_levels
+  A level l counts a position as firing iff its bin is above l (bin 0 = not firing).
+#}
+{# which firings count at level l, in the terms the model sees (bins or raw values) #}
+{% macro level_counts(l, n_bins, activation_format) -%}
+{% if l == 0 %}every firing{% elif activation_format == "bin" %}only firings in bins {{ l + 1 }}-{{ n_bins }}{% else %}only firings above {{ (100 * l / n_bins) | round | int }}% of the feature's typical maximum{% endif %}
+{%- endmacro %}
+{% macro scoring(target, levels, n_bins, activation_format) -%}
+{% if target == "wf1" %}
+Your function is scored on held-out text, on every marked position, weak ones included: each firing you catch counts in proportion to how strongly the feature fired there{% if activation_format == "bin" %} (its bin){% endif %}, and every position you mark that does not fire costs the same.
+{% elif target == "f1" %}
+Your function is scored on held-out text by F1 over every marked position, weak or strong, each firing counting equally.
+{% else %}
+Your function is scored on held-out text, on every marked position, weak ones included, at {{ levels | length }} strictness levels:{% for l in levels %} level {{ l }} counts {{ level_counts(l, n_bins, activation_format) }}{{ ";" if not loop.last else "." }}{% endfor %}
+
+{% endif %}
+{% if activation_format == "bin" %}Use the high-bin positions to work out what the feature is about, then check that your rule also catches the weaker ones. {% endif %}Prefer a short, general rule that captures what the feature is about over special cases that chase individual tokens: a rule that only fits these examples will not hold up on new text.
+{%- endmacro %}

@@ -1,0 +1,72 @@
+[project]
+name = "cyborg-lm"
+version = "0.1.0"
+description = "Cyborg language models: explain SAE latents with programs, then run the model on them"
+readme = "README.md"
+authors = [{ name = "Michael Ivanitskiy", email = "mivanits@umich.edu" }]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26,<2; python_version < '3.13'",
+    "numpy>=2; python_version >= '3.13'",
+    "jaxtyping>=0.2.28",
+    "muutils==0.9.1",
+    "zanj==0.6.0",
+    "zstandard>=0.23",
+    "torch>=2.6.0,<2.7.0",
+    "transformer-lens==2.17.0",
+    "sae-lens==6.54.12",
+    # the Pile sampler's tokenizer call was verified on exactly this version
+    "transformers==4.56.2",
+    "huggingface-hub>=0.36",
+    "anthropic>=0.40",
+    "jinja2>=3.1",
+    "tqdm>=4.66",
+    "wasm-safe-eval @ git+https://github.com/mivanit/wasm-safe-eval@9bdffca0fbeb58f4ff242af61ff63c6f256ea5b0",
+]
+
+[project.optional-dependencies]
+benchmarks = ["lm-eval==0.4.13"]
+
+[project.urls]
+Paper = "https://miv.name/clm"
+Repository = "https://github.com/mivanit/cyborg-language-models"
+Dataset = "https://huggingface.co/datasets/mivanitskiy/clm-data-v1"
+
+[project.scripts]
+cyborg-lm = "cyborg_lm.core.__main__:main"
+cyborg-clm = "cyborg_lm.clm.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff==0.17.6", "ty==1.2.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["cyborg_lm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "ANN", "I", "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107"]
+ignore = ["F722"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN201", "ANN202", "ANN401"]
+# kept byte for byte equal to the reader the dataset's publishing tools were written against
+"cyborg_lm/clm/hub.py" = ["ANN401"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-first-party = ["cyborg_lm"]

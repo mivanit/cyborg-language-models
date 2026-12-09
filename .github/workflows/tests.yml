@@ -1,0 +1,49 @@
+# Tests, lint and types on every push and pull request. Nothing here needs a
+# GPU, a model download or the dataset: the tests build a small random model
+# and run programs in the real sandbox.
+
+name: Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      # the shipped configs look for it at ~/.wasmtime/bin/wasmtime
+      - name: Install wasmtime
+        run: |
+          curl -sSf https://wasmtime.dev/install.sh | bash -s -- --version v42.0.1
+          # the tests call it by name
+          echo "$HOME/.wasmtime/bin" >> "$GITHUB_PATH"
+
+      - name: Install the package
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check cyborg_lm tests
+          uv run ruff format --check cyborg_lm tests
+
+      - name: Run tests
+        id: tests
+        run: uv run pytest -q
+
+      # runs even when tests fail, so a red test step doesn't hide type errors
+      - name: Check types
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: uv run ty check cyborg_lm

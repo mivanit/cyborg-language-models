@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One prompt, two models</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: #fbfaf7; --ink: #1d1d1b; --muted: #6b6a66; --line: #d9d6cf;
+    --panel: #ffffff; --prompt: #8a8880; --mark: #ffd9a8; --chosen: #cfe3ff; --accent: #1f5fbf;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #171716; --ink: #e9e7e1; --muted: #9a988f; --line: #3a3935;
+      --panel: #1f1f1d; --prompt: #8f8d85; --mark: #6b4514; --chosen: #1f3d66; --accent: #8ab4ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; padding: 1.5rem 1rem 3rem; max-width: 72rem;
+    background: var(--ground); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 .25rem; }
+  h2 { font-size: .95rem; margin: 0 0 .5rem; }
+  .muted { color: var(--muted); }
+  textarea {
+    width: 100%; min-height: 5.5rem; padding: .6rem; resize: vertical;
+    font: 14px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .settings { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .6rem 0 1.2rem; }
+  .settings input { width: 5.5rem; padding: .25rem .4rem; font: inherit;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
+  button { padding: .35rem .9rem; font: inherit; cursor: pointer;
+    background: var(--accent); color: var(--ground); border: 0; border-radius: 4px; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.preset { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  a { color: var(--accent); }
+  .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+  article { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .8rem; min-width: 0; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 6rem;
+    font: 14px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .text span.prompt { color: var(--prompt); }
+  .text span.parted { background: var(--mark); border-radius: 3px; }
+  #text-replaced span { cursor: pointer; }
+  #text-replaced span.chosen { background: var(--chosen); border-radius: 3px; }
+  #fired { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>One prompt, two models</h1>
+<p id="about" class="muted">loading…</p>
+
+<textarea id="prompt" spellcheck="false">In 1969, Neil Armstrong became the first person to</textarea>
+<div class="settings">
+  <label>new tokens <input id="new_tokens" type="number" min="1" step="1"></label>
+  <label>temperature <input id="temperature" type="number" min="0" step="0.1"></label>
+  <label>top-k <input id="top_k" type="number" min="0" step="1"></label>
+  <label>top-p <input id="top_p" type="number" min="0" max="1" step="0.05"></label>
+  <label title="DRY repetition penalty: 0 is off, 0.8 is usual">DRY <input id="dry" type="number" min="0" step="0.1"></label>
+  <label>seed <input id="seed" type="number" min="0" step="1"></label>
+  <button id="go">Continue</button>
+  <button id="stop" disabled>Stop</button>
+  <span id="status" class="muted"></span>
+</div>
+<div class="settings">
+  <span class="muted">presets:</span>
+  <button id="shipped" class="preset">sampled (shipped)</button>
+  <button id="greedy" class="preset">greedy, as in the paper</button>
+</div>
+
+<div class="columns">
+  <article><h2 id="name-plain"></h2><div id="text-plain" class="text"></div></article>
+  <article><h2 id="name-replaced"></h2><div id="text-replaced" class="text"></div></article>
+</div>
+<p id="summary" class="muted"></p>
+<p id="fired" class="muted"></p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SETTINGS = ["new_tokens", "temperature", "top_k", "top_p", "dry", "seed"];
+const FRACTIONS = ["temperature", "top_p", "dry"];   // the settings that need not be whole
+// the paper's example generations: always the likeliest token, 40 new tokens
+const GREEDY = { new_tokens: 40, temperature: 0, top_k: 0, top_p: 1, dry: 0, seed: 0 };
+const MODELS = ["plain", "replaced"];
+let shipped = {};     // the settings the server was started with
+let latentLink = "";  // a latent's page on the website is this plus its index; "" for none
+let stopper = null;   // aborts the request in flight
+let parted = false;   // whether the two texts have differed yet
+let agreed = 0;       // steps before they did
+
+function add(model, text, prompt, fired) {
+  const span = document.createElement("span");
+  span.textContent = text.replace(/\n/g, "↵\n");
+  if (prompt) span.classList.add("prompt");
+  if (model === "replaced") span.onclick = () => choose(span, text, fired);
+  $(`text-${model}`).appendChild(span);
+  return span;
+}
+
+function choose(span, text, fired) {
+  document.querySelectorAll("span.chosen").forEach((other) => other.classList.remove("chosen"));
+  span.classList.add("chosen");
+  const out = $("fired");
+  out.textContent = fired.length
+    ? `On ${JSON.stringify(text)} programs fired for latents `
+    : `On ${JSON.stringify(text)} no program fired`;
+  fired.forEach((latent, place) => {
+    if (place) out.append(", ");
+    if (!latentLink) { out.append(String(latent)); return; }
+    const link = document.createElement("a");
+    link.href = latentLink + latent;
+    link.target = "_blank";
+    link.textContent = latent;
+    out.append(link);
+  });
+}
+
+function set(settings) {
+  for (const name of SETTINGS) $(name).value = settings[name];
+}
+
+function named(model, name, href) {
+  const heading = $(`name-${model}`);
+  heading.textContent = "";
+  if (!href) { heading.textContent = name; return; }
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.textContent = name;
+  heading.append(link);
+}
+
+function take(record) {
+  if (record.error) throw new Error(record.error);
+  if (record.prompt) {
+    record.prompt.forEach((text, place) => {
+      for (const model of MODELS) add(model, text, true, record.fired[place]);
+    });
+    return;
+  }
+  const spans = MODELS.filter((model) => record[model] !== null)
+    .map((model) => add(model, record[model], false, record.fired));
+  if (!parted && record.plain !== record.replaced) {
+    parted = true;
+    spans.forEach((span) => span.classList.add("parted"));
+  }
+  if (!parted) agreed += 1;
+  const steps = record.step + 1;
+  $("summary").textContent =
+    `${steps} tokens · the same for the first ${agreed} · ` +
+    `${(1000 * record.seconds / steps).toFixed(0)} ms per token · ` +
+    `${record.failed} program failures (a program that raised at a token, and so did not fire there)`;
+}
+
+async function generate() {
+  const body = { prompt: $("prompt").value };
+  for (const name of SETTINGS) body[name] = Number($(name).value);
+  const whole = SETTINGS.filter((name) => !FRACTIONS.includes(name));
+  if (SETTINGS.some((name) => $(name).value === "" || !Number.isFinite(body[name])) ||
+      whole.some((name) => !Number.isInteger(body[name]))) {
+    $("status").textContent = `every setting needs a number, and ${whole.join(", ")} a whole one`;
+    return;
+  }
+  for (const model of MODELS) $(`text-${model}`).textContent = "";
+  $("summary").textContent = "";
+  $("fired").textContent = hint;
+  parted = false;
+  agreed = 0;
+  stopper = new AbortController();
+  $("go").disabled = true;
+  $("stop").disabled = false;
+  $("status").textContent = "running…";
+  try {
+    const reply = await fetch("generate", {
+      method: "POST", body: JSON.stringify(body), signal: stopper.signal,
+    });
+    if (!reply.ok) throw new Error((await reply.json()).error);
+    const reader = reply.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      lines.forEach((line) => take(JSON.parse(line)));
+    }
+    $("status").textContent = "done";
+  } catch (failure) {
+    $("status").textContent = failure.name === "AbortError" ? "stopped" : `error: ${failure.message}`;
+  } finally {
+    $("go").disabled = false;
+    $("stop").disabled = true;
+  }
+}
+
+let hint = "";
+
+async function start() {
+  const info = await (await fetch("info")).json();
+  for (const model of MODELS) named(model, info.names[model], info.links[model]);
+  latentLink = info.links.latent;
+  for (const name of SETTINGS) shipped[name] = info[name];
+  set(shipped);
+  const fires = {
+    program: `${info.programs} programs, run on every token it reads, decide what is written into its residual stream`,
+    oracle: "the sparse autoencoder's own latents decide what is written into its residual stream",
+    none: "a learned map of the token embeddings alone writes its residual stream",
+  }[info.firing];
+  $("about").textContent =
+    `Both continue the prompt with the same sampling noise, so their texts part only where the models differ ` +
+    `(the first such token is marked). In the replaced model, ${fires}. ` +
+    `At most ${info.max_tokens} tokens, prompt and continuation together.`;
+  hint = info.firing === "program"
+    ? "Click a token of the replaced model's text for the latents whose programs fired on it."
+    : "This checkpoint runs no programs.";
+  $("fired").textContent = hint;
+}
+
+$("go").onclick = generate;
+$("stop").onclick = () => stopper.abort();
+$("shipped").onclick = () => set(shipped);
+$("greedy").onclick = () => set(GREEDY);
+start().catch((failure) => { $("about").textContent = `could not load info: ${failure.message}`; });
+</script>
+</body>
+</html>

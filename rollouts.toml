@@ -1,0 +1,52 @@
+# `cyborg-clm rollouts paper.toml rollouts.toml`: every prompt is continued by Gemma and by
+# each published checkpoint, under each of the [settings] below, once per seed (once only
+# for a setting at temperature 0, where the seed changes nothing). The website's example
+# generations come from this file.
+new_tokens = 200
+seeds = [0, 1, 2]
+prompts = [
+	# the paper's example generations
+	"The city council met on Tuesday to discuss the new budget, which",
+	"Photosynthesis is the process by which plants",
+	"To install the package, run the following command:",
+	"def fibonacci(n):\n    \"\"\"Return the n-th Fibonacci number.\"\"\"\n",
+	"Ingredients: 2 cups of flour, 1 cup of sugar,",
+	"In 1969, Neil Armstrong became the first person to",
+	"The results in Table 2 show that the proposed method",
+	"\"I don't think we should go in there,\" she said, looking at the",
+	# form more than fact recall
+	"Once upon a time,",
+	"The old lighthouse keeper climbed the stairs one last time. At the top, he",
+	"Recipe: Simple Tomato Soup\n\nIngredients:\n- 2 tablespoons olive oil\n-",
+	"Top 5 reasons to visit Paris:\n\n1. The Eiffel Tower.\n2.",
+	"Q: What is the capital of France?\nA: Paris\n\nQ: What is the capital of Japan?\nA:",
+	"English: Good morning.\nFrench: Bonjour.\n\nEnglish: Thank you very much.\nFrench:",
+	"Dear Ms. Alvarez,\n\nThank you for your letter of 3 March. I am writing to",
+	# for fun
+	"In 2029, the AI",
+	"The year is 2031. The language models have",
+	"BREAKING: Scientists have finally figured out what is going on inside",
+	"Nobody:\nAbsolutely nobody:\nThe neural network:",
+	"My therapist says I need to stop talking about sparse autoencoders, but",
+	"Top 10 signs your language model is secretly a cyborg:\n\n1.",
+	"In a shocking turn of events, the transformer",
+	"They asked the AI to explain itself. It said",
+	"Day 47 of replacing my brain with Python programs. Today I",
+	"Local man discovers that 22% of his brain can be replaced with",
+	"The robots are not coming for your job. They are coming for your",
+	"def be_conscious():\n    \"\"\"",
+	"Hot take: attention is not all you need. You also need",
+	">be me\n>bottomless pit supervisor\n>in charge of making sure the bottomless pit is, in fact, bottomless\n>",
+]
+
+[settings.sampled]   # Gemma 3 270M's own generation config
+temperature = 1.0
+top_k = 64
+top_p = 0.95
+dry = 0.0
+
+[settings.greedy]    # the paper's example generations: always the likeliest token
+temperature = 0.0
+top_k = 0
+top_p = 1.0
+dry = 0.0

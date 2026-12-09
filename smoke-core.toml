@@ -1,0 +1,66 @@
+# A small run of the core's own stages: `python -m cyborg_lm.core <stage> smoke-core.toml`.
+# It reads a Pile shard no paper role uses, explains the latents that fire most,
+# and exercises the swarm server, extras and whole-model finetuning.
+# Paths are relative to this file.
+
+run = "runs/smoke-core"
+
+[model]
+name = "gemma-3-270m"
+release = "gemma-scope-2-270m-pt-res-all"
+sae_id = "layer_3_width_16k_l0_small"
+device = "cuda"
+
+[data]
+source = "data/pile/train/27.jsonl.zst"
+context = 64
+windows_per_document = 4
+
+[data.windows]
+census = 4096
+fit = 2048
+tune = 1024
+val = 1024
+test = 1024
+train = 4096
+dev = 256
+lm_test = 512
+
+[explain]
+latents = []
+min_firing_rate = 0.01     # only latents firing on at least 1% of tokens: a handful
+collect_batch_size = 64
+select_tolerance = 0.01
+
+[sandbox]
+wasmtime = "~/.wasmtime/bin/wasmtime"
+timeout = 60.0
+memory_mb = 256
+windows_per_process = 4096
+
+[llm]                      # the LLM pass is not run; the swarm server reads the prompt settings
+model = "claude-opus-5"
+rounds = 4
+max_tokens = 32768
+max_spend = 0.0
+prices = [5.0, 25.0]
+seed = 42
+examples = 10
+weak_examples = 3
+lexicon_rows = 20
+
+[swarm]
+host = "127.0.0.1"
+port = 8765
+
+[train]
+readout = "mlp2"
+hidden = 1024
+extras = true
+seed = 0
+batch_size = 32
+lr = 1e-3
+init_windows = 1024
+dev_evals = 4
+tune_layers = true
+tune_head = false

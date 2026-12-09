@@ -1,0 +1,189 @@
+# A small run of every paper command, to see that nothing breaks before the
+# verification run: `python -m cyborg_lm.clm <command> smoke.toml`.
+# Same recipe as paper.toml at toy sizes. Its windows are not the paper's, so
+# nothing it measures is comparable with the paper's values; the [expected]
+# tables are filled in only because every field is required.
+# Paths are relative to this file.
+
+run = "runs/smoke"
+
+# Read by verify.sh only, which is written for paper.toml. GPU numbers as nvidia-smi lists them.
+[verify]
+train_gpu = 0
+side_gpu = 0
+
+[model]
+name = "gemma-3-270m"
+release = "gemma-scope-2-270m-pt-res-all"
+sae_id = "layer_3_width_16k_l0_small"
+device = "cuda"
+
+[sandbox]
+wasmtime = "~/.wasmtime/bin/wasmtime"
+timeout = 120.0
+memory_mb = 512
+windows_per_process = 8250
+
+[explain]
+latents = []
+min_firing_rate = 1e-4
+collect_batch_size = 64
+select_tolerance = 0.0
+
+[pile]
+repo = "datasets/monology/pile-uncopyrighted"
+raw = "data/pile-smoke"    # its own folder: these are short prefixes, which paper.toml must not find in data/pile
+tokens = "runs/pile-tokens"
+tokenizer = "google/gemma-3-270m"
+workers = 48
+context = 64
+windows_per_document = 4
+fold_seed = 0
+train_seed = 0
+min_test_documents = 64
+
+[pile.windows]
+census = 2048
+fit = 1024
+tune = 512
+val = 512
+test = 512
+train = 4096
+dev = 256
+lm_test = 512
+val_xl = 512
+test_xl = 512
+
+[pile.shards]
+census = { shard = 0, documents = 3000 }
+fit = { shard = 1, documents = 3000 }
+tune = { shard = 2, documents = 3000 }
+val = { shard = 3, documents = 3000 }
+test = { shard = 4, documents = 3000 }
+dev = { shard = 5, documents = 3000 }
+lm_test = { shard = 6, documents = 3000 }
+val_xl = { shard = 7, documents = 3000 }
+train = { shard = 29, documents = 20000 }
+
+# A downloaded copy of the dataset, as in paper.toml. Set kind = "hub" to read
+# Hugging Face directly instead (see the note above [published] in paper.toml).
+[published]
+kind = "local"
+repo = "mivanitskiy/clm-data-v1"
+revision = "5ae88d77e0ca43171a683b65f284d077baca7198"
+url = ""
+directory = "data/clm-data-v1"
+program_set = "finetune/programs/sets/2241339b74a631b4eb7911ff80eb0ee61bc956e863e74c2b9c802c89b5621ead.json.gz"
+run = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-program-vec+mlp2-kl+pf-selected_all_cap131072+rulesall-joint-trivial-h16384-fresh1024k-docsall-ep1-epe8-iw32768-unmean-dedup-eval0506-pypy-verified-0c839b5a1b05.json"
+original_masks = "masks/r7-hero"   # a directory in the dataset; only its on_value.npy is read here
+
+[published.checkpoints]
+pair-mlp-programs-extras = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-program-vec+mlp2-kl+pf-selected_all_cap131072+rulesall-joint-trivial-h16384-fresh1024k-docsall-ep1-epe8-iw32768-unmean-dedup-eval0506-pypy-verified-0c839b5a1b05"
+token-map-alone = "finetune/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/ft-readout-embed1-kl-fresh1024k-docsall-ep1-epe8-iw32768-eval0506"
+
+[masks]
+block = 8250
+workers = 64
+group = 16
+
+[select]
+cap = 131072
+rare_below = 30
+near_tie = 0.001
+size_slack = 10
+
+[ablation]
+table = "ablate/gemma-3-270m/gemma-scope-2-270m-pt-res-all/layer_3_width_16k_l0_small/baselines-curve-best-of-all.json"
+catalog = "swarm/size/catalog.json.gz"
+windows = 256
+seed = 1337
+batch_size = 32
+
+[benchmarks]
+questions = 20
+seed = 1234
+batch_size = 16
+block = 64
+
+[benchmarks.tasks]
+hellaswag = { shots = 10, documents = 10042 }
+piqa = { shots = 0, documents = 1838 }
+arc_easy = { shots = 0, documents = 2376 }
+
+[chat]
+host = "127.0.0.1"         # this machine only; see paper.toml [chat] before using "0.0.0.0"
+port = 8766
+workers = 56
+timeout = 60.0
+max_tokens = 256
+model_page = "https://huggingface.co/google/gemma-3-270m"
+site = ""
+new_tokens = 200
+temperature = 1.0
+top_k = 64
+top_p = 0.95
+dry = 0.0
+seed = 0
+
+[chat.site_runs]
+
+[train]
+hidden = 1024
+batch_size = 32
+init_windows = 1024
+dev_evals = 4
+lrs = [1e-3]
+seeds = [0]
+
+[arms.programs-extras]
+firing = "program"
+masks = "built"
+extras = true
+readout = "mlp2"
+
+[arms.alone]
+firing = "none"
+masks = "none"
+extras = false
+readout = "embed1"
+
+[arms.oracle]
+firing = "oracle"
+masks = "none"
+extras = false
+readout = "embed1"
+
+[arms.shuffled-extras]
+firing = "shuffled_extras"
+masks = "built"
+extras = true
+readout = "mlp2"
+
+[arms.random-tokens]
+firing = "random_tokens"
+masks = "none"
+extras = false
+readout = "embed1"
+
+[expected]
+census_fp = "not comparable"
+fit_fp = "not comparable"
+eval_fp = "not comparable"
+
+[expected.token_hashes]
+dev = "not comparable"
+
+[expected.arms]            # none: the report leaves the paper's columns empty for these arms
+
+[expected.checkpoints.pair-mlp-programs-extras]   # seed 0, as in paper.toml
+dev_kl = 0.218809
+test_kl = 0.218541
+
+[expected.checkpoints.token-map-alone]
+dev_kl = 0.409877
+test_kl = 0.408713
+
+[expected.benchmarks.pair-mlp-programs-extras]   # the paper's, on every question; here only 20 are asked
+piqa = 0.6632
+
+[expected.ablation]        # not comparable: other windows

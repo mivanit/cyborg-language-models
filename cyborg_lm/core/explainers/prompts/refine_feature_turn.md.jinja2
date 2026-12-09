@@ -1,0 +1,76 @@
+{% import "prompts/_scoring.md.jinja2" as s %}
+{#
+  One refinement turn. Everything here comes from the FIT rows only.
+    feedback: key, score, levels {level: {precision,
+      recall, f1, recall_w, wf1, n_positive, n_predicted, n_tp}}, by_bin {caught, total}
+    errors: {fp, fn, tp, tn: [windows]}
+    coverage: {fp, fn: {shown, total, windows}}
+  This template decides which of those numbers the model sees: trim or extend it here.
+#}
+Your function's results on the text the examples come from:
+
+```toml
+{% if target != "levels" %}
+score = {{ "%.3f" % feedback.levels[0][target] }}  # {{ target }}, what your function is judged by
+{% else %}
+score = {{ "%.3f" % feedback.score }}  # {{ feedback.key }} at level 0{% if feedback.key == "wf1" %} (precision vs strength-weighted recall){% endif %}: your best turn is the one with the highest score
+{% endif %}
+
+{% for level, m in feedback.levels.items() %}
+[level_{{ level }}]  # {{ s.level_counts(level, n_bins, activation_format) }} count{{ "s" if level == 0 }}
+precision = {{ "%.3f" % m.precision }}
+recall = {{ "%.3f" % m.recall }}
+f1 = {{ "%.3f" % m.f1 }}
+{% if level == 0 and m.recall_w is not none %}
+recall_weighted = {{ "%.3f" % m.recall_w }}  # each caught firing counts by its strength
+{% endif %}
+firings = {{ m.n_positive }}
+marked = {{ m.n_predicted }}
+caught = {{ m.n_tp }}
+{% if not loop.last or activation_format == "bin" %}
+
+{% endif %}
+{% endfor %}
+{% if activation_format == "bin" %}
+[caught_by_bin]  # firings your function marked, of all firings in that bin
+{% for i in range(n_bins) if feedback.by_bin.total[i] %}
+bin_{{ i + 1 }} = "{{ feedback.by_bin.caught[i] }} of {{ feedback.by_bin.total[i] }}"
+{% endfor %}
+{% endif %}
+```
+
+{# Activation strength shown the same way as in the initial prompt (activation_format) #}
+{% macro strength(a) -%}
+{% if activation_format == "bin" %}, bin={{ activation_bin(a, scale, n_bins) }}{% elif activation_format == "value" %}, val={{ "%.1f" % a }}{% endif %}
+{%- endmacro %}
+{% macro render_section(label, seqs) %}
+{% if seqs %}
+
+{{ label }}
+```python
+[
+{% for seq in seqs %}
+	[{% for tok in seq %}{% if tok.predicted and tok.actual %}TruePositive({{ tok.token | tojson }}{{ strength(tok.activation) }}){% elif tok.predicted and not tok.actual %}FalsePositive({{ tok.token | tojson }}){% elif not tok.predicted and tok.actual %}FalseNegative({{ tok.token | tojson }}{{ strength(tok.activation) }}){% else %}{{ tok.token | tojson }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}],
+{% endfor %}
+]
+```
+{% endif %}
+{% endmacro %}
+{% macro share(cat, noun) -%}
+these {{ errors[cat] | length }} windows hold {{ coverage[cat].shown }} of your {{ coverage[cat].total }} {{ noun }}, which occur in {{ coverage[cat].windows }} windows
+{%- endmacro %}
+{% set has_errors = errors.fp or errors.fn or errors.tp or errors.tn %}
+{% if has_errors %}
+Here are windows from that text, the worst ones first, then typical ones:
+{{ render_section("False Positives, tokens your function marked where the feature did not fire (" ~ share("fp", "false positives") ~ "):", errors.fp) -}}
+{{ render_section("False Negatives, firings your function missed (" ~ share("fn", "missed firings") ~ "):", errors.fn) -}}
+{{ render_section("True Positives, firings your function caught:", errors.tp) -}}
+{{ render_section("True Negatives, windows with no errors:", errors.tn) -}}
+{% endif %}
+
+{% if activation_format == "bin" %}
+`bin` is the activation strength on a 1..{{ n_bins }} scale (1 barely active, {{ n_bins }} at or above the feature's typical maximum); false positives carry no bin because the feature did not fire there.
+{% endif %}
+{{ s.scoring(target, levels, n_bins, activation_format) }}
+
+Write an improved `feature` function that better matches the activation pattern. Return ONLY the Python function definition, no explanation.

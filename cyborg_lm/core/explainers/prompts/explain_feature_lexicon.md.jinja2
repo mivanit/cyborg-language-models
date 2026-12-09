@@ -1,0 +1,139 @@
+{% import "prompts/_scoring.md.jinja2" as s %}
+{#
+  explain_feature.md.jinja2 plus (matrix round-1 analysis, 2026-10-01: ~40 latents
+  failed precise-but-narrow, the strong examples hid what the feature mostly does):
+    token_table: clm.prompt_feedback.token_table -- features.lexicon_rows rows
+    weak_examples: features.low_bin_examples windows peaking in bins 1-3
+  Fit rows only.
+#}
+Below are some examples of input text. You are to write a function which decides, for one position of the text, whether that token is marked with `Active()`. It receives the tokens up to and including that position as a list of bare strings (`prefix[-1]` is the token being decided) and returns a single bool: True if that token is marked with `Active()`, False otherwise. It is called once for every position, and never sees the tokens after it. Your function must be written in pure python, and be named exactly `feature`.
+
+For example, given as input
+```python
+[
+	["X", Active("A"), Active("B"), "Y"],
+	["A", "Z", "X", Active("A"), "Y", "Q"],
+	["A", "Z", "X", Active("A"), "Y", "Q", "X", Active("A"), Active("B"), "Y"],
+]
+```
+
+we would write a function
+```python
+def example_feature(prefix: list[str]) -> bool:
+	"""Tokens between an "X" and the next "Y"."""
+	if prefix[-1] in ("X", "Y"):
+		return False
+	for tok in reversed(prefix[:-1]):
+		if tok == "X":
+			return True
+		if tok == "Y":
+			return False
+	return False
+```
+
+Because, called on every prefix of each example, it would behave as follows:
+```python
+>>> [example_feature(["X", "A", "B", "Y"][: i + 1]) for i in range(4)]
+[False, True, True, False]
+>>> [example_feature(["A", "Z", "X", "A", "Y", "Q"][: i + 1]) for i in range(6)]
+[False, False, False, True, False, False]
+```
+
+{% if firing_stats %}
+How often this feature fires, counted over {{ firing_stats.tokens_total }} tokens of text like the examples. The examples below are only windows where it fires, so they make it look far more common than it is:
+
+```toml
+[feature]
+tokens_total = {{ firing_stats.tokens_total }}
+tokens_active = {{ firing_stats.tokens_active }}
+firing_rate = {{ "%.3g" % firing_stats.firing_rate }}  # about 1 token in {{ firing_stats.one_in }}
+{% if firing_stats.bins %}
+
+[feature.bins]  # how many of those firings fall in each bin
+{% for n in firing_stats.bins %}
+bin_{{ loop.index }} = {{ n }}
+{% endfor %}
+{% endif %}
+
+[examples_below]
+windows_shown = {{ firing_stats.windows_shown }}
+firings_shown = {{ firing_stats.firings_shown }}
+{% if weak_examples %}
+weak_windows_shown = {{ weak_examples | length }}  # in addition, after the windows above
+{% endif %}
+```
+
+{% endif %}
+{% if token_table %}
+The tokens it fires on most often, counted on a smaller separate sample of text (so the counts are lower than the ones above), with how often each one fires out of all its occurrences (a token that fires only sometimes depends on its context):
+
+```toml
+[tokens]
+{% for row in token_table %}
+{{ row.token | tojson }} = "fires {{ row.fires }} of {{ row.occurs }} times"
+{% endfor %}
+```
+
+{% endif %}
+{% if cfg.show_fulltext %}
+Now, here is the data. First, a full-text view where `{{ cfg.active_open_delim }}...{{ cfg.active_close_delim }}` marks the activating tokens in context:
+
+```
+{% for seq in examples %}
+{% for tok in seq %}{% if tok.active_bool %}{{ cfg.active_open_delim }}{{ tok.token }}{{ cfg.active_close_delim }}{% else %}{{ tok.token }}{% endif %}{% endfor %}
+
+{% endfor %}
+```
+
+And here is the same data in structured form, with `Active()` markers:
+{% else %}
+Now, here is the data in structured form, with `Active()` markers:
+{% endif %}
+
+{% set ns = namespace(subseqs=[]) %}
+{% if cfg.format_mode == "compact" %}
+{% for seq in examples %}
+{% for s, e in compact_ranges(seq, cfg.context_window) %}
+{% set ns.subseqs = ns.subseqs + [seq[s:e]] %}
+{% endfor %}
+{% endfor %}
+{% else %}
+{% for seq in examples %}
+{% set ns.subseqs = ns.subseqs + [seq] %}
+{% endfor %}
+{% endif %}
+{# How an active token's strength is shown -- cfg.activation_format, see FeatureConfig #}
+{% macro strength(tok) -%}
+{% if cfg.activation_format == "bin" %}, bin={{ tok.active_bin }}{% elif cfg.activation_format == "value" %}, val={{ tok.active_float }}{% endif %}
+{%- endmacro %}
+
+```python
+[
+{% for subseq in ns.subseqs %}
+	[{% for tok in subseq %}{% if tok.active_bool %}Active({{ tok.token | tojson }}{{ strength(tok) }}){% else %}{{ tok.token | tojson }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}],
+{% endfor %}
+]
+```
+{% if weak_examples %}
+
+Windows where it fires only weakly (bins 1-3), which the windows above under-represent:
+```python
+[
+{% for seq in weak_examples %}
+	[{% for tok in seq %}{% if tok.active_bool %}Active({{ tok.token | tojson }}{{ strength(tok) }}){% else %}{{ tok.token | tojson }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}],
+{% endfor %}
+]
+```
+{% endif %}
+
+Write a function `feature` that matches this behavior. Start with the simplest possible implementation — prefer straightforward string matching and basic checks over complex logic. You will have the opportunity to refine your function based on evaluation feedback. Include a terse docstring describing what pattern the feature detects.
+{% if cfg.activation_format == "bin" %}
+`bin` inside the `Active(...)` marker is the activation strength on a 1..{{ cfg.n_bins }} scale: 1 is barely active, {{ cfg.n_bins }} is at or above this feature's typical maximum.
+{% elif cfg.activation_format == "value" %}
+Note that `val` inside the `Active(...)` marker denotes the magnitude of activation.
+{% endif %}
+{{ s.scoring(cfg.prompt_target, cfg.eval_label_levels, cfg.n_bins, cfg.activation_format) }}
+
+These are activations of learned features from sparse autoencoders, they should be semantically meaningful.
+
+Return ONLY the Python function definition, no explanation outside the code. To clarify, the function gets a list of strings **without** any `Active()` labels -- it is those labels which we want the function to predict -- and returns one bool, for the last token of the list. It runs once per position of every window, so prefer looking back over the last few tokens to rescanning the whole prefix.

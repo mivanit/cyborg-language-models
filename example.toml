@@ -1,0 +1,71 @@
+# One file drives every stage: `cyborg-lm <stage> example.toml`.
+# Every field is required; there are no defaults hidden in the code.
+# Paths are relative to this file.
+
+run = "runs/example"  # every stage reads and writes its files here
+
+[model]
+name = "gemma-3-270m"                           # TransformerLens model name
+release = "gemma-scope-2-270m-pt-res-all"       # SAELens release
+sae_id = "layer_3_width_16k_l0_small"           # a residual-stream SAE in that release
+device = "cuda"
+
+[data]
+source = "data/documents.jsonl.zst"  # JSON lines with a "text" field; .zst or plain
+context = 64                         # tokens per window, BOS included
+windows_per_document = 4             # at most this many windows from one document
+
+# Windows per fold. Documents are consumed in this order, so folds share none.
+#   census            activation scales and firing rates
+#   fit, tune         what programs are written and tuned on
+#   val, test         choosing between programs, and reporting them
+#   train, dev, lm_test   training and evaluating the replacement
+[data.windows]
+census = 4096
+fit = 2048
+tune = 1024
+val = 1024
+test = 1024
+train = 16384
+dev = 256
+lm_test = 512
+
+[explain]
+latents = []               # explain exactly these latents; empty means all that fire often enough
+min_firing_rate = 1e-4     # ... on at least this share of census tokens
+collect_batch_size = 32
+select_tolerance = 0.01    # prefer the shortest program within this much val wF1 of the best
+
+[sandbox]
+wasmtime = "wasmtime"      # the executable: a name on the path, or a path such as "~/.wasmtime/bin/wasmtime"
+timeout = 60.0             # seconds for one interpreter process
+memory_mb = 256
+windows_per_process = 4096 # one process runs a program on this many windows; if it fails,
+                           # the program fires nowhere on them
+
+[llm]
+model = "claude-opus-5"
+rounds = 4                 # programs written per latent, each after feedback on the last
+max_tokens = 32768
+max_spend = 5.0            # US dollars for the whole stage
+prices = [5.0, 25.0]       # US dollars per million input and output tokens
+seed = 42                  # which example windows are shown
+examples = 10
+weak_examples = 3
+lexicon_rows = 20
+
+[swarm]
+host = "127.0.0.1"
+port = 8765
+
+[train]
+readout = "mlp2"           # "none", "embed1" or "mlp2"
+hidden = 16384             # width of the mlp2 hidden layer
+extras = true              # give each extra program from the swarm its own vector
+seed = 0
+batch_size = 32
+lr = 1e-3                  # times each tensor's RMS at the start of training
+init_windows = 4096        # training windows used for the least-squares initialisation
+dev_evals = 8              # measure dev this many times during the epoch (and once before); 0 = never
+tune_layers = false        # also train a copy of the blocks after the replaced layer
+tune_head = false          # ... and of the final norm and unembedding
